@@ -56,6 +56,8 @@ label{display:block;color:var(--mute);margin-bottom:14px}
   <p id="message" role="status"></p>
   <label id="teamBox">Team name<input id="team" maxlength="24"></label>
   <div class="row"><button id="scan">Scan QR code</button><button class="alt" id="stop" hidden>Close camera</button></div>
+  <div class="row"><button class="alt" id="snap">Take a photo of the code</button></div>
+  <input id="photo" type="file" accept="image/*" capture="environment" hidden>
   <div id="reader"></div>
   <div id="board" hidden><h2>Leaderboard</h2><ol id="ranks"></ol><p id="boardNote"></p></div>
   <button id="again" hidden>Next player</button>
@@ -107,6 +109,7 @@ function paint(msg) {
   $('question').textContent = over ? 'Time is up.' : run ? text : 'Scan the entrance code to begin.';
   if (msg !== undefined) $('message').textContent = msg;
   $('teamBox').hidden = !!run;
+  $('snap').hidden = !!(over || finished());
   $('scan').hidden = !!(over || finished() || scanner);
   $('mark').textContent = run ? `Team ${run.team}. Riddle ${Math.min(run.i+1, game.locks.length-1)} of ${game.locks.length-1}. Penalties: ${run.leaves}` : 'Leaving this page during the hunt costs 1 minute.';
   $('clock').textContent = Math.floor(left()/60) + ':' + String(left()%60).padStart(2,'0');
@@ -209,9 +212,28 @@ $('scan').onclick = async () => {
   } catch { scanner = null; $('stop').hidden = true; paint('Camera unavailable. Open this page over https and allow camera access.'); }
 };
 $('stop').onclick = stopScan;
+/* Photo scanning uses the phone's own camera, so the page needs no camera permission. */
+let snapping = false;
+$('snap').onclick = async () => {
+  if (!run && !$('team').value.trim()) return paint('Enter your team name first.');
+  if (typeof Html5Qrcode === 'undefined') return paint('The scanner did not load. Check your internet and reload.');
+  await stopScan(); snapping = true; $('photo').value = ''; $('photo').click();
+};
+$('photo').addEventListener('cancel', () => snapping = false);
+$('photo').onchange = async () => {
+  snapping = false;
+  const file = $('photo').files[0];
+  if (!file) return;
+  paint('Reading the photo…');
+  let code;
+  try { code = await new Html5Qrcode('reader').scanFile(file, false); }
+  catch { return paint('No QR code found. Move closer, keep it sharp and try again.'); }
+  await scanned(code);
+};
 
 /* Deterrents: hide the riddle and add a penalty when the player leaves; block copying. */
 document.addEventListener('visibilitychange', () => {
+  if (snapping) { if (!document.hidden) snapping = false; return; }
   if (!run || finished() || !left()) return;
   if (document.hidden) { run.leaves++; run.end -= 60000; save(); stopScan(); $('question').textContent = ''; }
   else paint('You left the page, so 1 minute was removed.');
